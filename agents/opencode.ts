@@ -77,6 +77,7 @@ import type { AgentDiagnostic } from "../utils/agentHangReport.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
 import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
+import { installNpmPackages } from "../utils/install.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { openCodeHomeEnv } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -1258,12 +1259,19 @@ export const opencode = agent({
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
     // so the re-emitter would be dead weight. see action/agents/opencodePlugin.ts.
-    const opencodePluginDir = join(homeEnv.XDG_CONFIG_HOME, "opencode", "plugin");
+    const opencodeConfigDir = join(homeEnv.XDG_CONFIG_HOME, "opencode");
+    const opencodePluginDir = join(opencodeConfigDir, "plugin");
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, PULLFROG_OPENCODE_GATE_PLUGIN_FILENAME),
       buildOpencodeSubagentGateSource(ctx)
     );
+    // Pre-install before `opencode serve` starts so session.create() skips its
+    // in-process Arborist install, avoiding the concurrent memory spike.
+    installNpmPackages({
+      dir: opencodeConfigDir,
+      packages: [`@opencode-ai/plugin@${getDevDependencyVersion("opencode-ai")}`],
+    });
 
     const agentBrowserVersion = getDevDependencyVersion("agent-browser");
     addSkill({

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -514,4 +514,43 @@ export async function installFromCurl(params: InstallFromCurlParams): Promise<st
   log.info(`» ${params.executableName} installed at ${cliPath}`);
 
   return cliPath;
+}
+
+export function installNpmPackages(params: {
+  dir: string;
+  packages: readonly string[];
+}): boolean {
+  if (params.packages.length === 0) return true;
+  mkdirSync(params.dir, { recursive: true });
+  const manifestPath = join(params.dir, "package.json");
+  if (!existsSync(manifestPath)) {
+    writeFileSync(manifestPath, "{}\n");
+  }
+  const npm = resolveNpm();
+  const npmRegistry = process.env.NPM_REGISTRY?.trim();
+  const args = [
+    ...npm.args,
+    "install",
+    "--no-audit",
+    "--no-fund",
+    "--ignore-scripts",
+    "--save-exact",
+    "--package-lock",
+    ...(npmRegistry ? [`--registry=${npmRegistry}`] : []),
+    ...params.packages,
+  ];
+  const result = spawnSync(npm.command, args, {
+    cwd: params.dir,
+    stdio: "pipe",
+    encoding: "utf-8",
+    env: { ...process.env, npm_config_package_lock: "true" },
+  });
+  if (result.status !== 0) {
+    const detail =
+      result.error?.message || result.stderr?.trim() || result.stdout?.trim() || "unknown error";
+    log.warning(`» failed to pre-install ${params.packages.join(", ")}: ${detail}`);
+    return false;
+  }
+  log.debug(`» pre-installed ${params.packages.join(", ")} in ${params.dir}`);
+  return true;
 }
